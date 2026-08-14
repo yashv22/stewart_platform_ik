@@ -1,0 +1,13 @@
+build/
+devel/
+install/
+logs/
+*.log
+
+src/*/build/
+src/*/devel/
+src/*/install/
+src/*/catkin_generated/
+src/*/plugin/build/
+src/*/plugin/devel/
+src/*/plugin/catkin_generated/

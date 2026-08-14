@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+
+<launch>
+
+  <!-- Gazebo + Stewart platform -->
+  <include file="$(find stewart)/launch/stewart.launch"/>
+
+  <!-- Low-level Stewart controller -->
+  <node
+      name="stewart_control"
+      pkg="stewart_control"
+      type="stewart_control.py"
+      output="screen"/>
+
+  <!-- Command publisher -->
+  <node
+      name="stewart_command_publisher"
+      pkg="stewart_control"
+      type="stewart_command_publisher.py"
+      output="screen"/>
+
+</launch>
