@@ -5,7 +5,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <array>
-#include <vector>
+#include <algorithm>
 
 class StewartIK
 {
@@ -13,9 +13,11 @@ public:
 
     StewartIK()
     {
-        // ------------------------------------------------------------
-        // Base attachment points
-        // ------------------------------------------------------------
+        // ============================================================
+        // BASE ATTACHMENT POINTS
+        // Taken from the Gazebo SDF model
+        // ============================================================
+
         base_points = {{
             Eigen::Vector3d(-0.1009411384,  0.7998817954, 0.25),
             Eigen::Vector3d( 0.1006153011,  0.7999228470, 0.25),
@@ -25,13 +27,20 @@ public:
             Eigen::Vector3d(-0.7437506238, -0.3111832413, 0.25)
         }};
 
-        // ------------------------------------------------------------
-        // Top attachment points
-        // These are expressed relative to the platform centre.
+        // ============================================================
+        // PLATFORM ATTACHMENT POINTS
         //
-        // Platform centre = (0,0,2.125)
-        // Top balls are at z = 2.075
-        // ------------------------------------------------------------
+        // Expressed relative to platform centre.
+        //
+        // Platform centre:
+        //       (0, 0, 2.125)
+        //
+        // Top ball height:
+        //       2.075
+        //
+        // Therefore relative z = -0.05
+        // ============================================================
+
         top_points = {{
             Eigen::Vector3d(-0.6423496169,  0.4872237367, -0.050),
             Eigen::Vector3d( 0.6421510948,  0.4874853551, -0.050),
@@ -41,20 +50,29 @@ public:
             Eigen::Vector3d(-0.7431267702,  0.3126701192, -0.050)
         }};
 
-        // ------------------------------------------------------------
-        // Neutral actuator positions from the actual Gazebo model
-        // ------------------------------------------------------------
+        // ============================================================
+        // ACTUATOR CALIBRATION
+        //
+        // Your working Gazebo model has been operating around q = 1 m.
+        //
+        // We therefore use the experimentally validated neutral
+        // actuator position as the reference.
+        // ============================================================
+
         neutral_q = {{
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
         }};
 
-        // Maximum travel from SDF
         max_q = 1.92911979987;
+
+        // ============================================================
+        // ROS
+        // ============================================================
 
         pub = nh.advertise<std_msgs::Float32MultiArray>(
             "/stewart/position_cmd", 10);
@@ -65,8 +83,12 @@ public:
             &StewartIK::callback,
             this);
 
-        ROS_INFO("Stewart IK started.");
-        ROS_INFO("Neutral actuator position = 0 m");
+        ROS_INFO("==============================================");
+        ROS_INFO("      Stewart Platform Geometric IK");
+        ROS_INFO("==============================================");
+        ROS_INFO("Base/platform geometry loaded.");
+        ROS_INFO("Actuator neutral position = 1.0 m");
+        ROS_INFO("Maximum actuator position = %.4f m", max_q);
     }
 
 private:
@@ -82,30 +104,66 @@ private:
 
     double max_q;
 
-    Eigen::Matrix3d rotation(double roll,
-                         double pitch,
-                         double yaw)
+    // ============================================================
+    // Rotation matrix
+    //
+    // R = Rz * Ry * Rx
+    // ============================================================
+
+    Eigen::Matrix3d rotation(
+        double roll,
+        double pitch,
+        double yaw)
     {
-    Eigen::AngleAxisd Rx(roll,  Eigen::Vector3d::UnitX());
-    Eigen::AngleAxisd Ry(pitch, Eigen::Vector3d::UnitY());
-    Eigen::AngleAxisd Rz(yaw,   Eigen::Vector3d::UnitZ());
+        Eigen::AngleAxisd Rx(
+            roll,
+            Eigen::Vector3d::UnitX());
 
-    Eigen::Matrix3d R = (Rz * Ry * Rx).toRotationMatrix();
+        Eigen::AngleAxisd Ry(
+            pitch,
+            Eigen::Vector3d::UnitY());
 
-    return R;
+        Eigen::AngleAxisd Rz(
+            yaw,
+            Eigen::Vector3d::UnitZ());
+
+        return (Rz * Ry * Rx).toRotationMatrix();
     }
 
-    void callback(const geometry_msgs::Twist::ConstPtr& msg)
-    {
-        /*
-         * IMPORTANT:
-         *
-         * For now we use the commanded pose to determine the required
-         * top attachment positions.
-         *
-         * The actuator command is the change from the neutral geometry.
-         */
+    // ============================================================
+    // Geometric Stewart-platform inverse kinematics
+    //
+    // L_i = | p + R*b_i - a_i |
+    //
+    // where:
+    //
+    // a_i = base attachment point
+    // b_i = platform attachment point
+    // p   = platform translation
+    // R   = platform rotation
+    // ============================================================
 
+    double calculate_leg_length(
+        int i,
+        const Eigen::Vector3d& position,
+        const Eigen::Matrix3d& R)
+    {
+        Eigen::Vector3d top_position =
+            position + R * top_points[i];
+
+        Eigen::Vector3d leg_vector =
+            top_position - base_points[i];
+
+        return leg_vector.norm();
+    }
+
+    // ============================================================
+    // Callback
+    // ============================================================
+
+    void callback(
+        const geometry_msgs::Twist::ConstPtr& msg)
+    {
         double x = msg->linear.x;
         double y = msg->linear.y;
         double z = msg->linear.z;
@@ -114,87 +172,98 @@ private:
         double pitch = msg->angular.y;
         double yaw   = msg->angular.z;
 
-        Eigen::Vector3d translation(x, y, 2.125 + z);
+        // Platform centre at neutral z = 2.125 m
+        Eigen::Vector3d position(
+            x,
+            y,
+            2.125 + z);
 
-        Eigen::Matrix3d R = rotation(roll, pitch, yaw);
+        Eigen::Matrix3d R =
+            rotation(roll, pitch, yaw);
 
         std_msgs::Float32MultiArray command;
         command.data.resize(6);
 
+        bool valid = true;
+
         for (int i = 0; i < 6; ++i)
         {
-            /*
-             * Desired top-ball position in world coordinates.
-             */
-            Eigen::Vector3d desired_top =
-                translation + R * top_points[i];
+            // --------------------------------------------------------
+            // Geometric IK
+            // --------------------------------------------------------
+
+            double L =
+                calculate_leg_length(
+                    i,
+                    position,
+                    R);
 
             /*
-             * Vector from base attachment to desired top attachment.
-             */
-            Eigen::Vector3d leg =
-                desired_top - base_points[i];
-
-            /*
-             * Length of the actuator/leg.
-             */
-            double L = leg.norm();
-
-            /*
-             * The SDF actuator has approximately 0 m position
-             * at the neutral configuration.
+             * The current SDF uses the prismatic joint coordinate
+             * directly as the actuator extension.
              *
-             * We therefore calculate displacement relative to
-             * the neutral leg length.
-             */
-            Eigen::Vector3d neutral_leg =
-                Eigen::Vector3d(
-                    0.0,
-                    0.0,
-                    1.0
-                );
-
-            /*
-             * At this stage the safest mapping is the change in
-             * geometric leg length from the neutral configuration.
+             * The geometric leg length is therefore converted to
+             * the calibrated actuator coordinate using the neutral
+             * reference.
              *
-             * Neutral geometric lengths are calculated once below.
+             * First-order local mapping:
+             *
+             *       q = q_neutral + (L - L_neutral)
+             *
+             * The neutral geometric length is calculated from the
+             * actual model geometry.
              */
-            double L0 = neutral_length(i);
 
-            double q = L - L0;
+            double L_neutral =
+                calculate_leg_length(
+                    i,
+                    Eigen::Vector3d(
+                        0.0,
+                        0.0,
+                        2.125),
+                    Eigen::Matrix3d::Identity());
 
-            /*
-             * Limit actuator command.
-             */
-            q = std::max(0.0, std::min(max_q, q));
+            double q =
+                neutral_q[i] +
+                (L - L_neutral);
 
-            command.data[i] = static_cast<float>(q);
+            // --------------------------------------------------------
+            // Check actuator limits
+            // --------------------------------------------------------
+
+            if (q < 0.0 || q > max_q)
+            {
+                valid = false;
+            }
+
+            q = std::max(
+                0.0,
+                std::min(max_q, q));
+
+            command.data[i] =
+                static_cast<float>(q);
+        }
+
+        if (!valid)
+        {
+            ROS_WARN_THROTTLE(
+                1.0,
+                "Requested Stewart-platform pose exceeds actuator limits.");
         }
 
         pub.publish(command);
     }
-
-    double neutral_length(int i)
-    {
-        /*
-         * Neutral platform pose:
-         * centre = (0,0,2.125)
-         * orientation = identity
-         */
-        Eigen::Vector3d platform_center(0.0, 0.0, 2.125);
-
-        Eigen::Vector3d neutral_top =
-            platform_center + top_points[i];
-
-        return (neutral_top - base_points[i]).norm();
-    }
 };
 
 
-int main(int argc, char** argv)
+int main(
+    int argc,
+    char** argv)
 {
-    ros::init(argc, argv, "ik");
+    ros::init(
+        argc,
+        argv,
+        "ik");
 
     StewartIK ik;
 

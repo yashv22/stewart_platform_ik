@@ -1,13 +1,30 @@
+# ROS / Catkin build directories
 build/
 devel/
 install/
+
+# ROS logs
 logs/
 *.log
 
+# Catkin generated files
+catkin_generated/
+src/*/catkin_generated/
+
+# Package build directories
 src/*/build/
 src/*/devel/
 src/*/install/
-src/*/catkin_generated/
+
+# Gazebo / plugin build artifacts
 src/*/plugin/build/
 src/*/plugin/devel/
 src/*/plugin/catkin_generated/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# VS Code
+.vscode/

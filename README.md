@@ -241,7 +241,7 @@ cd ~/stewart_ws/src
 Clone the repository:
 
 ``` bash
-git clone https://github.com/yashv22/stewart_platform_ik
+git clone <YOUR_GITHUB_REPOSITORY_URL> stewart_playform_ik
 ```
 
 For example, the resulting structure should be:
