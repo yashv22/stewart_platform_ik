@@ -983,9 +983,6 @@ The current project is primarily a **geometric inverse-kinematics and Gazebo con
 
 It does not yet include:
 
-- Closed-loop ball balancing
-- Camera-based ball detection
-- PID ball-position controller
 - LQR controller
 - Full Stewart-platform inverse dynamics
 - Actuator force/torque control
