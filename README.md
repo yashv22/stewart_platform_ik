@@ -1,733 +1,154 @@
-# Stewart Platform IK --- ROS Noetic & Gazebo Simulation
+# 6-DOF Stewart Platform Simulation in ROS + Gazebo
 
-![Stewart Platform Simulation](gif/stewart.gif)
+A **6-DOF Stewart platform simulation and inverse-kinematics testbed** developed using **ROS Noetic, Gazebo, C++, Eigen and Python**.
 
-A ROS Noetic + Gazebo 11 simulation of a **6-DOF Stewart Platform
-(hexapod)** with six independently actuated prismatic joints.
+The project models a six-legged parallel manipulator in Gazebo and provides a ROS-based control pipeline in which a desired platform motion is converted into six actuator commands using geometric inverse kinematics.
 
-This repository contains the complete simulation workspace, including
-the Stewart platform SDF model, Gazebo joint-control plugin, ROS
-packages, launch files, and smooth actuator trajectory testers.
+The current version also includes a **6-DOF trajectory tester** for commanding heave, translation and rotational motions.
 
-> **Repository:** `stewart_playform_ik`
+---
 
-------------------------------------------------------------------------
+## Demo
 
-## 1. What This Project Does
+> Place the project demonstration GIF at:
+>
+> `src/stewart_platform_ik/media/demo.gif`
 
-The project simulates a Stewart platform in Gazebo and provides a ROS
-interface for commanding the six actuator positions.
+![Stewart Platform Demo](gif/stewart.gif)
 
-The currently validated control path is:
+---
 
-``` text
-trajectory_tester.py / smooth_z.py
-              |
-              v
-   /stewart/position_cmd
-              |
-              v
-    Gazebo joint_controller
-              |
-              v
-      6 prismatic joints
-              |
-              v
-     Stewart platform
+# 1. Project Objective
+
+The objective is to build a working simulation of a Stewart platform capable of responding to commanded:
+
+- X translation
+- Y translation
+- Z / heave motion
+- Roll
+- Pitch
+- Yaw
+
+The overall control architecture is:
+
+```text
+Desired Platform Motion
+        |
+        v
+/stewart/platform_twist
+   geometry_msgs/Twist
+        |
+        v
+      IK Node
+     ik.cpp
+        |
+        v
+Geometric Inverse Kinematics
+        |
+        v
+Six Actuator Displacements
+        |
+        v
+/stewart/position_cmd
+std_msgs/Float32MultiArray
+        |
+        v
+Gazebo Joint Controller
+        |
+        v
+6-DOF Stewart Platform
 ```
 
-The actuator-level trajectory system was first validated independently
-with smooth movements. Higher-level inverse kinematics can be developed
-on top of this working actuator-command interface.
+---
 
-------------------------------------------------------------------------
+# 2. What is a Stewart Platform?
 
-# 2. Tested Environment
+A Stewart platform is a parallel robotic manipulator consisting of:
 
-The project was developed around:
+- A fixed base
+- A moving platform
+- Six independently actuated legs
 
--   **Ubuntu 20.04**
--   **ROS 1 Noetic**
--   **Gazebo 11**
--   Python 3
--   C++ / CMake
--   Eigen3
+By changing the six leg lengths simultaneously, the moving platform can achieve six degrees of freedom.
 
-ROS Noetic uses the Gazebo 11 series for its standard ROS/Gazebo
-integration. citeturn0search2
+These are:
 
-> **Important:** ROS Noetic and Gazebo Classic are now end-of-life. For
-> reproducibility, use Ubuntu 20.04 + ROS Noetic + Gazebo 11 rather than
-> trying to port this project to ROS 2 or a newer Gazebo release.
-> Gazebo's official documentation also recommends Gazebo 11 for ROS
-> Noetic. citeturn0search0turn0search2
+| Degree of Freedom | Motion |
+|---|---|
+| Surge | Translation along X |
+| Sway | Translation along Y |
+| Heave | Translation along Z |
+| Roll | Rotation about X |
+| Pitch | Rotation about Y |
+| Yaw | Rotation about Z |
 
-------------------------------------------------------------------------
+The six actuators therefore provide the inputs required to control the complete pose of the platform.
 
-# 3. Repository Structure
+---
 
-After cloning, the repository should look approximately like this:
+# 3. Current Repository Structure
 
-``` text
-stewart_playform_ik/
+The important source files are organized as follows:
+
+```text
+stewart_ws/
 │
 ├── README.md
-├── smooth_z.py
-├── trajectory_tester.py
-│
-├── gif/
-│   └── stewart.gif
+├── .gitignore
+├── trajectory_tester_6dof.py
 │
 └── src/
     │
     ├── stewart/
-    │   ├── CMakeLists.txt
-    │   ├── package.xml
     │   │
     │   ├── launch/
     │   │   └── stewart.launch
     │   │
     │   ├── sdf/
     │   │   └── stewart/
-    │   │       ├── model.config
-    │   │       ├── model.sdf
-    │   │       └── model.sdf.erb
+    │   │       └── model.sdf
     │   │
-    │   ├── src/
-    │   │   ├── ik.cpp
-    │   │   └── ps4_controller.cpp
+    │   ├── world/
+    │   │   └── stewart.world
     │   │
     │   ├── plugin/
-    │   │   ├── CMakeLists.txt
     │   │   └── joint_controller.cc
     │   │
-    │   └── world/
-    │       └── stewart.world
+    │   └── src/
+    │       ├── ik.cpp
+    │       └── ...
     │
     └── stewart_platform_ik/
+        │
+        ├── media/
+        │   └── demo.gif
+        │
         └── stewart_control/
             ├── CMakeLists.txt
             ├── package.xml
-            │
             ├── launch/
-            │   └── stewart_control.launch
-            │
             ├── scripts/
-            │   ├── stewart_control.py
-            │   ├── stewart_command_publisher.py
-            │   ├── stewart_ik.py
-            │   └── shaft_control.py
-            │
+            ├── include/
             └── src/
-                ├── code.cpp
-                ├── IK.h
-                └── stewart_control_node.cpp
 ```
 
-The exact contents may change as the project develops, but the important
-point is that **both the `stewart` and `stewart_control` ROS packages
-must be inside the workspace `src/` directory.**
+Generated directories such as `build/`, `devel/` and `install/` should **not** be committed to Git.
 
-------------------------------------------------------------------------
+---
 
-# 4. Install Prerequisites
+# 4. Main Components
 
-## 4.1 Ubuntu
+## 4.1 Gazebo Stewart Model
 
-Use:
+The physical/simulation geometry is defined in:
 
-``` text
-Ubuntu 20.04 LTS
+```text
+src/stewart/sdf/stewart/model.sdf
 ```
 
-Check your version:
+The model contains the Stewart-platform links and joints, including the six prismatic actuator joints:
 
-``` bash
-lsb_release -a
-```
-
-You should see Ubuntu 20.04.
-
-------------------------------------------------------------------------
-
-## 4.2 Install ROS Noetic
-
-If ROS Noetic is not already installed, install ROS Noetic for Ubuntu
-20.04 following the official ROS installation procedure.
-
-After installation, make sure ROS is available:
-
-``` bash
-source /opt/ros/noetic/setup.bash
-```
-
-Check:
-
-``` bash
-rosversion -d
-```
-
-Expected:
-
-``` text
-noetic
-```
-
-------------------------------------------------------------------------
-
-# 5. Install Required ROS/Gazebo Packages
-
-Install the packages used by this project:
-
-``` bash
-sudo apt update
-```
-
-Then:
-
-``` bash
-sudo apt install -y \
-    build-essential \
-    cmake \
-    git \
-    python3 \
-    python3-pip \
-    libeigen3-dev \
-    gazebo11 \
-    libgazebo11-dev \
-    ros-noetic-catkin \
-    ros-noetic-roscpp \
-    ros-noetic-rospy \
-    ros-noetic-std-msgs \
-    ros-noetic-geometry-msgs \
-    ros-noetic-gazebo-msgs \
-    ros-noetic-gazebo-ros \
-    ros-noetic-gazebo-ros-pkgs \
-    ros-noetic-joy
-```
-
-The ROS/Gazebo integration packages for Noetic include `gazebo_ros_pkgs`
-and `gazebo_ros_control`; Gazebo's documentation recommends the Gazebo
-11 series for ROS Noetic. citeturn0search1turn0search2
-
-Check Gazebo:
-
-``` bash
-gazebo --version
-```
-
-Expected major version:
-
-``` text
-Gazebo multi-robot simulator, version 11.x
-```
-
-------------------------------------------------------------------------
-
-# 6. Clone the Repository
-
-Create a workspace:
-
-``` bash
-mkdir -p ~/stewart_ws/src
-```
-
-Go into the source directory:
-
-``` bash
-cd ~/stewart_ws/src
-```
-
-Clone the repository:
-
-``` bash
-git clone <YOUR_GITHUB_REPOSITORY_URL> stewart_playform_ik
-```
-
-For example, the resulting structure should be:
-
-``` text
-~/stewart_ws/
-└── src/
-    └── stewart_playform_ik/
-```
-
-### Important
-
-If the repository itself contains the complete workspace with `src/`,
-`smooth_z.py`, etc., then use the repository layout described in this
-README.
-
-Do **not** create another unnecessary nested `catkin_ws` inside it.
-
-------------------------------------------------------------------------
-
-# 7. Source ROS
-
-Every new terminal that will use ROS should source ROS Noetic:
-
-``` bash
-source /opt/ros/noetic/setup.bash
-```
-
-Then source this workspace **after building it**:
-
-``` bash
-source ~/stewart_ws/devel/setup.bash
-```
-
-You can verify that the packages are visible:
-
-``` bash
-rospack find stewart
-```
-
-and:
-
-``` bash
-rospack find stewart_control
-```
-
-Both commands should return paths inside `~/stewart_ws/src/`.
-
-------------------------------------------------------------------------
-
-# 8. Install Dependencies Automatically with rosdep
-
-From the workspace:
-
-``` bash
-cd ~/stewart_ws
-```
-
-Initialize rosdep if necessary:
-
-``` bash
-sudo rosdep init
-```
-
-If it says that rosdep is already initialized, that is fine.
-
-Then:
-
-``` bash
-rosdep update
-```
-
-Install dependencies:
-
-``` bash
-rosdep install --from-paths src --ignore-src --rosdistro noetic -y
-```
-
-This is the preferred way to resolve ROS package dependencies in a
-catkin workspace.
-
-------------------------------------------------------------------------
-
-# 9. Build the Workspace
-
-From:
-
-``` bash
-cd ~/stewart_ws
-```
-
-run:
-
-``` bash
-catkin_make
-```
-
-Then:
-
-``` bash
-source devel/setup.bash
-```
-
-Verify:
-
-``` bash
-rospack list | grep stewart
-```
-
-You should see entries similar to:
-
-``` text
-stewart
-stewart_control
-```
-
-------------------------------------------------------------------------
-
-# 10. IMPORTANT --- Build the Gazebo Joint Controller Plugin
-
-The Stewart model uses a custom Gazebo plugin:
-
-``` text
-libjoint_controller.so
-```
-
-The plugin source is:
-
-``` text
-src/stewart/plugin/joint_controller.cc
-```
-
-and its CMake file is:
-
-``` text
-src/stewart/plugin/CMakeLists.txt
-```
-
-The Gazebo launch file expects the compiled plugin inside:
-
-``` text
-src/stewart/plugin/build/
-```
-
-### Build it
-
-``` bash
-cd ~/stewart_ws/src/stewart/plugin
-```
-
-Remove any old CMake cache/build directory if the repository came from
-another machine:
-
-``` bash
-rm -rf build CMakeCache.txt CMakeFiles
-```
-
-Create a fresh build directory:
-
-``` bash
-mkdir build
-cd build
-```
-
-Configure:
-
-``` bash
-cmake ..
-```
-
-Compile:
-
-``` bash
-make -j$(nproc)
-```
-
-Verify:
-
-``` bash
-ls -lh libjoint_controller.so
-```
-
-You should see:
-
-``` text
-libjoint_controller.so
-```
-
-This step is **required**.
-
-Without this library, Gazebo will load the Stewart model but will not
-have the custom ROS-to-Gazebo actuator controller used by the trajectory
-scripts.
-
-------------------------------------------------------------------------
-
-# 11. Verify the Gazebo Plugin Path
-
-The launch file automatically adds the plugin directory to Gazebo's
-plugin path:
-
-``` xml
-<env name="GAZEBO_PLUGIN_PATH"
-     value="${GAZEBO_PLUGIN_PATH}:$(find stewart)/plugin/build" />
-```
-
-You normally do **not** need to manually export the path.
-
-If you want to verify it after launching:
-
-``` bash
-echo $GAZEBO_PLUGIN_PATH
-```
-
-The important directory is:
-
-``` text
-~/stewart_ws/src/stewart/plugin/build
-```
-
-------------------------------------------------------------------------
-
-# 12. Launch the Stewart Platform
-
-First terminal:
-
-``` bash
-source /opt/ros/noetic/setup.bash
-source ~/stewart_ws/devel/setup.bash
-```
-
-Then:
-
-``` bash
-roslaunch stewart_control stewart_control.launch
-```
-
-Gazebo should open and display the Stewart platform.
-
-The launch chain is:
-
-``` text
-stewart_control.launch
-        |
-        └── stewart.launch
-              |
-              ├── Gazebo
-              ├── Stewart world
-              ├── Stewart SDF model
-              └── Gazebo joint_controller
-```
-
-------------------------------------------------------------------------
-
-# 13. Check That ROS Is Running
-
-Open another terminal:
-
-``` bash
-source /opt/ros/noetic/setup.bash
-source ~/stewart_ws/devel/setup.bash
-```
-
-Check nodes:
-
-``` bash
-rosnode list
-```
-
-Check Stewart topics:
-
-``` bash
-rostopic list | grep stewart
-```
-
-You should see at least:
-
-``` text
-/stewart/position_cmd
-```
-
-Depending on which components are running, additional Stewart topics may
-also appear.
-
-------------------------------------------------------------------------
-
-# 14. Test the Actuator Interface
-
-Check the command topic:
-
-``` bash
-rostopic info /stewart/position_cmd
-```
-
-Expected type:
-
-``` text
-std_msgs/Float32MultiArray
-```
-
-The six array values correspond to the six prismatic actuator commands:
-
-``` text
-[L1, L2, L3, L4, L5, L6]
-```
-
-------------------------------------------------------------------------
-
-# 15. Direct Six-Actuator Test
-
-To test the Gazebo actuator controller directly:
-
-``` bash
-rostopic pub -1 /stewart/position_cmd std_msgs/Float32MultiArray \
-"{data: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]}"
-```
-
-All six actuators should move toward the commanded position.
-
-You can monitor the command:
-
-``` bash
-rostopic echo /stewart/position_cmd
-```
-
-------------------------------------------------------------------------
-
-# 16. Smooth Trajectory Tester
-
-The repository contains:
-
-``` text
-trajectory_tester.py
-```
-
-This is the main smooth trajectory testing script.
-
-From the repository/workspace root:
-
-``` bash
-cd ~/stewart_ws
-```
-
-Make it executable if required:
-
-``` bash
-chmod +x trajectory_tester.py
-```
-
-Run:
-
-``` bash
-python3 trajectory_tester.py
-```
-
-The tester provides several smooth actuator trajectories.
-
-## Available Trajectories
-
-### Heave
-
-All six actuators move together:
-
-``` bash
-python3 trajectory_tester.py heave
-```
-
-Conceptually:
-
-``` text
-L1 = L2 = L3 = L4 = L5 = L6
-```
-
-------------------------------------------------------------------------
-
-### X Test
-
-``` bash
-python3 trajectory_tester.py x
-```
-
-This uses a differential actuator pattern intended for testing
-X-direction-type motion.
-
-------------------------------------------------------------------------
-
-### Y Test
-
-``` bash
-python3 trajectory_tester.py y
-```
-
-This uses a differential actuator pattern intended for testing
-Y-direction-type motion.
-
-------------------------------------------------------------------------
-
-### Circular Test
-
-``` bash
-python3 trajectory_tester.py circle
-```
-
-This generates a smooth circular differential actuator pattern.
-
-------------------------------------------------------------------------
-
-### Combined Motion
-
-``` bash
-python3 trajectory_tester.py combined
-```
-
-This combines:
-
--   symmetric/heave motion
--   differential X-type motion
--   differential Y-type motion
-
-------------------------------------------------------------------------
-
-### Ramp
-
-``` bash
-python3 trajectory_tester.py ramp
-```
-
-This smoothly ramps the actuators between approximately:
-
-``` text
-0.90 m → 1.10 m → 0.90 m
-```
-
-using a smoothstep profile.
-
-------------------------------------------------------------------------
-
-### Individual Actuator Test
-
-``` bash
-python3 trajectory_tester.py individual
-```
-
-This moves:
-
-``` text
-Actuator 1
-Actuator 2
-Actuator 3
-Actuator 4
-Actuator 5
-Actuator 6
-```
-
-one at a time.
-
-This is useful for verifying actuator numbering and identifying physical
-actuator correspondence.
-
-------------------------------------------------------------------------
-
-# 17. Simple Smooth Heave Test
-
-There is also:
-
-``` text
-smooth_z.py
-```
-
-Run:
-
-``` bash
-cd ~/stewart_ws
-python3 smooth_z.py
-```
-
-This provides a simple smooth actuator test with all six actuator
-commands changing together.
-
-------------------------------------------------------------------------
-
-# 18. Verify Individual Gazebo Joints
-
-The six prismatic joints are:
-
-``` text
+```text
 piston1_prismatic_joint
 piston2_prismatic_joint
 piston3_prismatic_joint
@@ -736,395 +157,880 @@ piston5_prismatic_joint
 piston6_prismatic_joint
 ```
 
-Check one:
+The platform geometry includes:
 
-``` bash
-rosservice call /gazebo/get_joint_properties \
-"joint_name: 'piston1_prismatic_joint'"
+- Base attachment points
+- Platform attachment points
+- Six actuator cylinders
+- Six actuator shafts
+- Ball-joint connections
+- Moving platform
+- Fixed base
+
+The Gazebo world is:
+
+```text
+src/stewart/world/stewart.world
 ```
 
-Or check all six:
+---
 
-``` bash
-for i in 1 2 3 4 5 6; do
-    echo "===== PISTON $i ====="
-    rosservice call /gazebo/get_joint_properties \
-    "joint_name: 'piston${i}_prismatic_joint'"
-done
+# 5. Inverse Kinematics
+
+The main inverse-kinematics implementation is:
+
+```text
+src/stewart/src/ik.cpp
 ```
 
-You should receive:
+This is the core C++ component responsible for converting the desired platform pose into six actuator displacement commands.
 
-``` text
-success: True
+It uses:
+
+```text
+C++
+ROS
+Eigen
 ```
 
-and a joint position/rate.
+The IK node is:
 
-------------------------------------------------------------------------
-
-# 19. PS4 Controller
-
-The original Gazebo launch file contains an optional `joy` node
-configured for:
-
-``` text
-/dev/input/js0
+```text
+/ik
 ```
 
-and a PS4 controller node.
+---
 
-### You do NOT need a PS4 controller
+# 6. Stewart Platform Geometry
 
-The working trajectory testers:
+The implementation explicitly defines six base attachment points:
 
-``` text
-smooth_z.py
-trajectory_tester.py
+```text
+B1, B2, B3, B4, B5, B6
 ```
 
-communicate directly through:
+and six platform attachment points:
 
-``` text
+```text
+P1, P2, P3, P4, P5, P6
+```
+
+The platform centre in the neutral configuration is:
+
+```text
+(0, 0, 2.125) m
+```
+
+The platform attachment points are stored relative to this platform centre.
+
+---
+
+# 7. Pose Representation
+
+The desired platform motion is received as:
+
+```text
+geometry_msgs/Twist
+```
+
+through:
+
+```text
+/stewart/platform_twist
+```
+
+The mapping is:
+
+```text
+linear.x   -> X translation
+linear.y   -> Y translation
+linear.z   -> Z / heave
+
+angular.x  -> Roll
+angular.y  -> Pitch
+angular.z  -> Yaw
+```
+
+Therefore, a single ROS `Twist` message represents the commanded 6-DOF platform motion.
+
+---
+
+# 8. Rotation Matrix
+
+The current IK implementation constructs the platform rotation using:
+
+```text
+R = Rz(yaw) Ry(pitch) Rx(roll)
+```
+
+where:
+
+```text
+Rx = rotation about X
+Ry = rotation about Y
+Rz = rotation about Z
+```
+
+The implementation uses Eigen's `AngleAxisd` representation and converts the resulting quaternion expression into an `Eigen::Matrix3d`.
+
+---
+
+# 9. Homogeneous-Transformation Equivalent
+
+For a desired pose, the platform translation is represented as:
+
+```text
+T = [x, y, 2.125 + z]
+```
+
+For each platform attachment point:
+
+```text
+P'i = T + R Pi
+```
+
+where:
+
+- `Pi` is the attachment point in the platform frame
+- `R` is the desired platform rotation
+- `T` is the desired platform translation
+- `P'i` is the transformed attachment point in the world frame
+
+This is the geometric transformation used by the IK calculation.
+
+---
+
+# 10. Leg-Length Calculation
+
+For each actuator:
+
+```text
+Li = P'i - Bi
+```
+
+where:
+
+- `Bi` is the corresponding base attachment point
+- `P'i` is the desired platform attachment point
+
+The required geometric leg length is:
+
+```text
+|Li| = ||P'i - Bi||
+```
+
+This calculation is performed independently for all six legs.
+
+Therefore:
+
+```text
+L = [L1 L2 L3 L4 L5 L6]
+```
+
+is the required set of six geometric leg lengths for the commanded platform pose.
+
+---
+
+# 11. Neutral Geometric Calibration
+
+The Gazebo model uses a specific neutral configuration.
+
+The neutral platform centre is:
+
+```text
+(0, 0, 2.125)
+```
+
+The IK code calculates the neutral geometric length of every leg from the actual attachment-point geometry.
+
+For actuator `i`:
+
+```text
+Li0 = neutral geometric leg length
+```
+
+For a commanded pose:
+
+```text
+Li = required geometric leg length
+```
+
+The actuator displacement is then:
+
+```text
+qi = Li - Li0
+```
+
+Thus the output is a displacement relative to the neutral configuration.
+
+This calibration was verified in Gazebo by checking the resulting actuator commands and individual joint states.
+
+---
+
+# 12. Actuator Limits
+
+The actuator geometry in the SDF defines a maximum prismatic travel of approximately:
+
+```text
+1.9291 m
+```
+
+The IK implementation limits the calculated command to the actuator's modeled range.
+
+The six actuator commands are:
+
+```text
+q1
+q2
+q3
+q4
+q5
+q6
+```
+
+and are published together.
+
+---
+
+# 13. ROS Output
+
+The IK publishes:
+
+```text
 /stewart/position_cmd
 ```
 
-Therefore, a physical PS4 controller is **not required** to test the
-actuator trajectories.
+with type:
 
-If you want to use the PS4 controller functionality, connect a
-compatible controller and make sure Linux exposes it as a joystick
-device.
-
-Check:
-
-``` bash
-ls -l /dev/input/js*
+```text
+std_msgs/Float32MultiArray
 ```
 
-If no device exists, the trajectory tester can still be used.
+The message contains:
 
-------------------------------------------------------------------------
-
-# 20. Troubleshooting
-
-## `Resource not found: stewart`
-
-Check:
-
-``` bash
-source /opt/ros/noetic/setup.bash
-source ~/stewart_ws/devel/setup.bash
+```text
+data: [q1, q2, q3, q4, q5, q6]
 ```
 
-Then:
+For a symmetric heave command, the six values should be approximately equal.
 
-``` bash
-rospack find stewart
+For roll, pitch and yaw, the six values change differentially according to the Stewart-platform geometry.
+
+---
+
+# 14. Gazebo Joint Controller
+
+The Gazebo-side control implementation is located in:
+
+```text
+src/stewart/plugin/joint_controller.cc
 ```
 
-If the package is not found, verify that the package is actually inside:
+Its role is to provide the Gazebo-side interface between the ROS actuator command topic and the simulated Stewart-platform joints.
 
-``` text
-~/stewart_ws/src/
+The important conceptual separation is:
+
+```text
+ik.cpp
+   |
+   |  Calculates required actuator displacements
+   v
+/stewart/position_cmd
+   |
+   v
+joint_controller.cc
+   |
+   |  Applies commands to Gazebo joints
+   v
+Gazebo Stewart Platform
 ```
 
-------------------------------------------------------------------------
+Therefore:
 
-## `Resource not found: stewart_control`
+### `ik.cpp`
 
-Check:
+is responsible for the **kinematics**.
 
-``` bash
-rospack find stewart_control
+### `joint_controller.cc`
+
+is responsible for the **Gazebo actuator-control interface**.
+
+This separation allows the inverse-kinematics calculation to remain independent of the low-level Gazebo joint actuation mechanism.
+
+---
+
+# 15. Trajectory Tester
+
+The current trajectory-generation script is:
+
+```text
+trajectory_tester_6dof.py
 ```
 
-If it fails, verify that:
+It is intended for testing the complete 6-DOF control chain.
 
-``` text
-src/stewart_platform_ik/stewart_control/package.xml
+The trajectory tester publishes:
+
+```text
+/stewart/platform_twist
 ```
 
-exists and rebuild:
+using:
 
-``` bash
-cd ~/stewart_ws
-catkin_make
-source devel/setup.bash
+```text
+geometry_msgs/Twist
 ```
 
-------------------------------------------------------------------------
+The tester can therefore command the IK node without directly manipulating individual Gazebo joints.
 
-## `libjoint_controller.so` not found
+---
 
-Check:
+# 16. Six-DOF Motion Testing
 
-``` bash
-ls -lh ~/stewart_ws/src/stewart/plugin/build/libjoint_controller.so
+The trajectory tester is intended to test:
+
+```text
+X
+Y
+Z / Heave
+Roll
+Pitch
+Yaw
 ```
 
-If it does not exist:
+This is important because the final actuator commands are not manually selected for each motion.
 
-``` bash
-cd ~/stewart_ws/src/stewart/plugin
-rm -rf build CMakeCache.txt CMakeFiles
-mkdir build
-cd build
-cmake ..
-make -j$(nproc)
+Instead:
+
+```text
+Desired 6-DOF pose
+        ↓
+IK
+        ↓
+Six actuator commands
 ```
 
-Then relaunch Gazebo.
+The differential actuator motion is therefore generated from the platform geometry.
 
-------------------------------------------------------------------------
+---
 
-## Gazebo says the plugin cannot be loaded
+# 17. Example: Heave
 
-Verify:
+For pure heave:
 
-``` bash
-ls -lh ~/stewart_ws/src/stewart/plugin/build/libjoint_controller.so
-```
-
-Then check the model plugin declaration:
-
-``` text
-src/stewart/sdf/stewart/model.sdf
-```
-
-It should contain:
-
-``` xml
-<plugin name="joint_controller" filename="libjoint_controller.so"/>
-```
-
-The launch file should add:
-
-``` text
-src/stewart/plugin/build
-```
-
-to `GAZEBO_PLUGIN_PATH`.
-
-------------------------------------------------------------------------
-
-## `/stewart/position_cmd` has no subscriber
-
-Check:
-
-``` bash
-rostopic info /stewart/position_cmd
-```
-
-There should be a Gazebo subscriber.
-
-If there is no subscriber:
-
-1.  Stop Gazebo.
-2.  Rebuild the plugin.
-3.  Verify `libjoint_controller.so`.
-4.  Source the workspace.
-5.  Relaunch:
-
-``` bash
-source /opt/ros/noetic/setup.bash
-source ~/stewart_ws/devel/setup.bash
-roslaunch stewart_control stewart_control.launch
-```
-
-------------------------------------------------------------------------
-
-## `catkin_make` fails after moving the repository
-
-This can happen when an old CMake cache contains paths from another
-computer/workspace.
-
-Clean the workspace:
-
-``` bash
-cd ~/stewart_ws
-rm -rf build devel
-catkin_make
-```
-
-For the Gazebo plugin separately:
-
-``` bash
-cd ~/stewart_ws/src/stewart/plugin
-rm -rf build CMakeCache.txt CMakeFiles
-mkdir build
-cd build
-cmake ..
-make -j$(nproc)
-```
-
-------------------------------------------------------------------------
-
-## Gazebo says `Address already in use`
-
-This usually means another Gazebo process is already running.
-
-Check:
-
-``` bash
-ps aux | grep gazebo
-```
-
-Close the existing Gazebo instance before launching another one.
-
-If necessary:
-
-``` bash
-killall gzserver gzclient
-```
-
-Then launch again.
-
-------------------------------------------------------------------------
-
-## `rostopic echo /joy` receives nothing
-
-The `/joy` topic requires a joystick device.
-
-Check:
-
-``` bash
-ls -l /dev/input/js*
-```
-
-If no device exists, this is expected when no joystick/PS4 controller is
-connected.
-
-It does **not** prevent the direct trajectory-testing scripts from
-working.
-
-------------------------------------------------------------------------
-
-# 21. Important Control Note
-
-The current validated trajectory system operates at the
-**actuator-command level**.
-
-For example:
-
-``` text
-[1.00, 1.00, 1.00, 1.00, 1.00, 1.00]
-```
-
-means that all six prismatic joints receive the same commanded position.
-
-The differential X/Y/circle trajectories in `trajectory_tester.py` are
-**test patterns**. They are useful for validating actuator motion and
-platform response, but should not automatically be interpreted as a
-rigorous Cartesian Stewart-platform inverse-kinematics mapping.
-
-A future geometric IK implementation should calculate the six actuator
-lengths from:
-
-``` text
-[x, y, z, roll, pitch, yaw]
-```
-
-using the actual base-joint and platform-joint geometry defined by the
-SDF model.
-
-------------------------------------------------------------------------
-
-# 22. Recommended First Run
-
-For someone cloning this repository for the first time, the shortest
-complete procedure is:
-
-### Terminal 1
-
-``` bash
-source /opt/ros/noetic/setup.bash
-
-cd ~/stewart_ws
-
-catkin_make
-
-source devel/setup.bash
-
-cd src/stewart/plugin
-rm -rf build CMakeCache.txt CMakeFiles
-mkdir build
-cd build
-cmake ..
-make -j$(nproc)
-
-cd ~/stewart_ws
-source devel/setup.bash
-
-roslaunch stewart_control stewart_control.launch
-```
-
-### Terminal 2
-
-``` bash
-source /opt/ros/noetic/setup.bash
-source ~/stewart_ws/devel/setup.bash
-
-cd ~/stewart_ws
-
-python3 trajectory_tester.py heave
-```
-
-If that works, try:
-
-``` bash
-python3 trajectory_tester.py combined
+```text
+x = 0
+y = 0
+roll = 0
+pitch = 0
+yaw = 0
 ```
 
 and:
 
-``` bash
-python3 trajectory_tester.py individual
+```text
+z ≠ 0
 ```
 
-------------------------------------------------------------------------
+the platform is translated vertically.
 
-# 23. Project Status
+Because the platform geometry is symmetric, the six actuator displacements should be approximately equal.
 
-### Working
+---
 
--   [x] Stewart platform SDF model
--   [x] Gazebo 11 simulation
--   [x] Six prismatic actuator joints
--   [x] Custom Gazebo joint-control plugin
--   [x] ROS actuator command interface
--   [x] Smooth heave trajectory
--   [x] Differential trajectory testing
--   [x] Circular trajectory testing
--   [x] Combined trajectory testing
--   [x] Individual actuator testing
--   [x] Smooth actuator ramp testing
--   [x] Direct ROS topic-based actuator control
+# 18. Example: Roll
 
-### Future Work
+For a small roll command:
 
--   [ ] Verified geometric inverse kinematics
--   [ ] Full 6-DOF Cartesian trajectory generation
--   [ ] Workspace analysis
--   [ ] Actuator stroke-limit checking
--   [ ] Singularity analysis
--   [ ] Platform pose feedback
--   [ ] Closed-loop control
--   [ ] Controller tuning
--   [ ] Dynamic analysis
--   [ ] Hardware implementation
+```text
+roll ≠ 0
+```
 
-------------------------------------------------------------------------
+while:
 
-# 24. Author
+```text
+x = y = z = pitch = yaw = 0
+```
 
-**Yash Verma**
+the platform attachment points are rotated about the X-axis.
 
-Aerospace Engineering\
+The six leg lengths therefore become different:
+
+```text
+q1 ≠ q2 ≠ ... ≠ q6
+```
+
+This differential actuator motion generates the desired platform rotation.
+
+---
+
+# 19. Example: Pitch
+
+For pitch:
+
+```text
+pitch ≠ 0
+```
+
+the platform rotates about the Y-axis.
+
+Again, the IK determines the six required leg-length changes.
+
+---
+
+# 20. Example: Yaw
+
+For yaw:
+
+```text
+yaw ≠ 0
+```
+
+the platform rotates about the Z-axis.
+
+The six actuator lengths are recalculated from the rotated platform attachment points.
+
+---
+
+# 21. Direct ROS Testing
+
+After starting Gazebo and the IK node, the system can be tested directly.
+
+### Neutral command
+
+```bash
+rostopic pub -r 20 /stewart/platform_twist geometry_msgs/Twist \
+"{linear: {x: 0.0, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}"
+```
+
+### Heave
+
+```bash
+rostopic pub -r 20 /stewart/platform_twist geometry_msgs/Twist \
+"{linear: {x: 0.0, y: 0.0, z: 0.02}, angular: {x: 0.0, y: 0.0, z: 0.0}}"
+```
+
+### Roll
+
+```bash
+rostopic pub -r 20 /stewart/platform_twist geometry_msgs/Twist \
+"{linear: {x: 0.0, y: 0.0, z: 0.0}, angular: {x: 0.02, y: 0.0, z: 0.0}}"
+```
+
+### Pitch
+
+```bash
+rostopic pub -r 20 /stewart/platform_twist geometry_msgs/Twist \
+"{linear: {x: 0.0, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.02, z: 0.0}}"
+```
+
+### Yaw
+
+```bash
+rostopic pub -r 20 /stewart/platform_twist geometry_msgs/Twist \
+"{linear: {x: 0.0, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.02}}"
+```
+
+---
+
+# 22. Monitoring the System
+
+Check running ROS nodes:
+
+```bash
+rosnode list
+```
+
+The important nodes are:
+
+```text
+/gazebo
+/gazebo_gui
+/ik
+/rosout
+```
+
+Check the input topic:
+
+```bash
+rostopic info /stewart/platform_twist
+```
+
+Check the IK output:
+
+```bash
+rostopic info /stewart/position_cmd
+```
+
+View actuator commands:
+
+```bash
+rostopic echo /stewart/position_cmd
+```
+
+Check the IK node:
+
+```bash
+rosnode info /ik
+```
+
+---
+
+# 23. Checking Individual Gazebo Joints
+
+For example:
+
+```bash
+rosservice call /gazebo/get_joint_properties \
+"joint_name: 'piston1_prismatic_joint'"
+```
+
+The same approach can be used for:
+
+```text
+piston2_prismatic_joint
+piston3_prismatic_joint
+piston4_prismatic_joint
+piston5_prismatic_joint
+piston6_prismatic_joint
+```
+
+This is useful for validating that the ROS commands are actually reaching the simulated joints.
+
+---
+
+# 24. Complete Control Pipeline
+
+The complete working system is:
+
+```text
+              trajectory_tester_6dof.py
+                         |
+                         |
+                         v
+             /stewart/platform_twist
+                  geometry_msgs/Twist
+                         |
+                         v
+                  +-------------+
+                  |    ik.cpp   |
+                  |             |
+                  |  6-DOF pose |
+                  |      ↓      |
+                  |  rotation   |
+                  |      ↓      |
+                  | leg lengths|
+                  |      ↓      |
+                  | actuator q  |
+                  +-------------+
+                         |
+                         v
+              /stewart/position_cmd
+             Float32MultiArray
+                         |
+                         v
+              joint_controller.cc
+                         |
+                         v
+                      Gazebo
+                         |
+                         v
+              Stewart Platform Motion
+```
+
+---
+
+# 25. Running the Project From a Fresh Machine
+
+## Step 1 — Install ROS Noetic
+
+Install ROS Noetic and Gazebo on a compatible Ubuntu system.
+
+## Step 2 — Create the workspace
+
+```bash
+mkdir -p ~/stewart_ws/src
+cd ~/stewart_ws/src
+```
+
+## Step 3 — Clone
+
+```bash
+git clone https://github.com/yashv22/stewart_platform_ik.git
+```
+
+## Step 4 — Source ROS
+
+```bash
+source /opt/ros/noetic/setup.bash
+```
+
+## Step 5 — Install dependencies
+
+```bash
+sudo apt update
+
+sudo apt install \
+ros-noetic-roscpp \
+ros-noetic-rospy \
+ros-noetic-std-msgs \
+ros-noetic-geometry-msgs \
+ros-noetic-gazebo-ros \
+ros-noetic-gazebo-msgs \
+libeigen3-dev
+```
+
+## Step 6 — Build
+
+```bash
+cd ~/stewart_ws
+catkin_make
+```
+
+## Step 7 — Source the workspace
+
+```bash
+source ~/stewart_ws/devel/setup.bash
+```
+
+## Step 8 — Launch Gazebo
+
+```bash
+roslaunch stewart stewart.launch
+```
+
+## Step 9 — Start IK
+
+In another terminal:
+
+```bash
+source /opt/ros/noetic/setup.bash
+source ~/stewart_ws/devel/setup.bash
+
+rosrun stewart ik
+```
+
+## Step 10 — Start a trajectory test
+
+In another terminal:
+
+```bash
+source /opt/ros/noetic/setup.bash
+source ~/stewart_ws/devel/setup.bash
+
+python3 ~/stewart_ws/trajectory_tester_6dof.py
+```
+
+Use the trajectory options implemented by the script.
+
+---
+
+# 26. Troubleshooting
+
+## Gazebo says the server is already running
+
+Check:
+
+```bash
+ps aux | grep gazebo
+```
+
+and:
+
+```bash
+rosnode list
+```
+
+An existing Gazebo process can cause:
+
+```text
+Unable to start server
+Address already in use
+```
+
+Terminate the old simulation before launching another one.
+
+---
+
+## `/ik` is missing
+
+Check:
+
+```bash
+rosnode list
+```
+
+Then start:
+
+```bash
+rosrun stewart ik
+```
+
+If the executable is missing, rebuild:
+
+```bash
+cd ~/stewart_ws
+catkin_make
+source devel/setup.bash
+```
+
+---
+
+## `/stewart/position_cmd` has no publisher
+
+Check:
+
+```bash
+rostopic info /stewart/position_cmd
+```
+
+The expected publisher is:
+
+```text
+/ik
+```
+
+Also check:
+
+```bash
+rosnode info /ik
+```
+
+The IK node should subscribe to:
+
+```text
+/stewart/platform_twist
+```
+
+and publish:
+
+```text
+/stewart/position_cmd
+```
+
+---
+
+## Multiple movement commands cause unexpected motion
+
+Only run **one active trajectory/command publisher at a time**.
+
+For example, do not simultaneously run two separate:
+
+```bash
+rostopic pub -r ...
+```
+
+commands on:
+
+```text
+/stewart/platform_twist
+```
+
+because both publishers will send commands to the IK node and can produce apparently oscillatory or conflicting actuator commands.
+
+---
+
+# 27. Current Validation
+
+The current implementation has been tested for:
+
+```text
+✓ Gazebo Stewart-platform model
+✓ ROS-Gazebo communication
+✓ Six prismatic actuators
+✓ Geometric inverse kinematics
+✓ Neutral geometric calibration
+✓ Six actuator command generation
+✓ Heave
+✓ Roll
+✓ Pitch
+✓ Yaw
+✓ X/Y motion testing
+✓ Combined motion testing
+✓ Individual actuator testing
+✓ ROS topic verification
+✓ Gazebo joint-state verification
+```
+
+The geometric IK has been verified by commanding small platform motions and observing the corresponding six actuator outputs.
+
+
+# 28. Future Drone-Landing Application
+
+The Stewart platform can also serve as a controllable moving-deck simulation environment.
+
+A future drone-landing architecture can be:
+
+```text
+Desired Deck Motion
+        |
+        v
+Stewart Platform
+        |
+        v
+Moving Landing Surface
+        |
+        v
+Drone Dynamics / Controller
+        |
+        v
+Landing Experiment
+```
+
+The present project therefore provides the **Stewart-platform simulation and kinematic foundation** for such future experiments.
+
+---
+
+# 29. Limitations of the Current Version
+
+The current project is primarily a **geometric inverse-kinematics and Gazebo control simulation**.
+
+It does not yet include:
+
+- Closed-loop ball balancing
+- Camera-based ball detection
+- PID ball-position controller
+- LQR controller
+- Full Stewart-platform inverse dynamics
+- Actuator force/torque control
+- Real actuator hardware
+- Actual drone landing control
+
+These are extensions of the current simulation rather than components of the present implementation.
+
+---
+
+# 30. Project Status
+
+```text
+[✓] 6-DOF Stewart platform model
+[✓] Gazebo simulation
+[✓] ROS Noetic integration
+[✓] Six prismatic actuators
+[✓] Geometric inverse kinematics
+[✓] Neutral geometric calibration
+[✓] Six actuator command generation
+[✓] Heave motion
+[✓] Roll motion
+[✓] Pitch motion
+[✓] Yaw motion
+[✓] X/Y testing
+[✓] Combined motion testing
+[✓] Individual actuator testing
+[✓] 6-DOF trajectory testing
+[ ] Vision feedback
+[ ] Dynamic stabilization
+[ ] Drone landing experiment
+[ ] Hardware implementation
+```
+
+---
+
+# Author
+
+**Yash Verma**  
+Aerospace Engineering  
 Indian Institute of Technology Kanpur
 
-------------------------------------------------------------------------
-
-## License
-
-Add the appropriate license for the repository.
+GitHub:  
+https://github.com/yashv22/stewart_platform_ik
