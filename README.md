@@ -8,11 +8,7 @@ The current version also includes a **6-DOF trajectory tester** for commanding h
 
 ---
 
-## Demo
-
-> Place the project demonstration GIF at:
->
-> `src/stewart_platform_ik/media/demo.gif`
+## Simulation
 
 ![Stewart Platform Demo](gif/stewart.gif)
 
